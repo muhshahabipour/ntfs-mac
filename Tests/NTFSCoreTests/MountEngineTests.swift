@@ -89,20 +89,94 @@ private func mountTable(_ mp: String) -> ProcessResult {
         #expect(runner.calls == [.init(executable: "/usr/sbin/diskutil", arguments: ["unmount", "/dev/disk4s1"])])
     }
 
-    private func infoPlist(internal isInternal: Bool, content: String) -> ProcessResult {
-        ProcessResult(status: 0, stdout: """
+    private func infoPlist(internal isInternal: Bool, content: String, mounted: Bool? = true) -> ProcessResult {
+        let mountedEntry = mounted.map { "<key>Mounted</key><\($0 ? "true" : "false")/>" } ?? ""
+        return ProcessResult(status: 0, stdout: """
         <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
         <key>Internal</key><\(isInternal ? "true" : "false")/>
-        <key>Content</key><string>\(content)</string></dict></plist>
+        <key>Content</key><string>\(content)</string>
+        \(mountedEntry)</dict></plist>
         """)
     }
 
+    private var unmountedInfo: ProcessResult { infoPlist(internal: false, content: "Windows_NTFS", mounted: false) }
+    private var mountedInfo: ProcessResult { infoPlist(internal: false, content: "Windows_NTFS", mounted: true) }
+    private var unrelatedMountTable: ProcessResult {
+        ProcessResult(status: 0, stdout: "/dev/disk3s1 on / (apfs)\n")
+    }
+
+    @Test(arguments: [Int32(0), 1])
+    func eraseStopsOnUnmountFailureEvenWithNoHolderNames(holderLookupStatus: Int32) async {
+        let runner = FakeProcessRunner(results: [mountedInfo,
+            ProcessResult(status: 1, stderr: "unmount failed"), ProcessResult(status: holderLookupStatus)])
+        await #expect(throws: MountError.failed("unmount failed")) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
+    @Test func eraseStopsOnBusyUnmount() async {
+        let runner = FakeProcessRunner(results: [mountedInfo,
+            ProcessResult(status: 1, stderr: "busy"), ProcessResult(status: 0, stdout: "cFinder\n")])
+        await #expect(throws: MountError.busy(holders: ["Finder"])) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
     @Test func eraseUnmountsThenFormatsAnExternalNTFSPartition() async throws {
-        let runner = FakeProcessRunner(results: [infoPlist(internal: false, content: "Windows_NTFS"), ProcessResult(status: 0), ProcessResult(status: 0)])
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0), unmountedInfo,
+                                                unrelatedMountTable, ProcessResult(status: 0)])
         try await engine(runner).erase(disk, label: "  Photos ")
         #expect(runner.calls.map(\.arguments) == [["info", "-plist", "/dev/disk4s1"], ["unmount", "/dev/disk4s1"],
-                                                  ["-F", "-Q", "-L", "Photos", "/dev/disk4s1"]])
-        #expect(runner.calls.last?.executable == "/opt/homebrew/sbin/mkntfs")
+                                                  ["info", "-plist", "/dev/disk4s1"], [], ["-Q", "-L", "Photos", "/dev/disk4s1"]])
+        #expect(runner.calls.last?.executable == ToolPaths().mkntfs)
+    }
+
+    @Test func eraseAllowsAnAlreadyUnmountedPartitionOnlyAfterRechecking() async throws {
+        let runner = FakeProcessRunner(results: [unmountedInfo, unmountedInfo, unrelatedMountTable, ProcessResult(status: 0)])
+        try await engine(runner).erase(disk, label: "Photos")
+        #expect(runner.calls.map(\.arguments) == [["info", "-plist", "/dev/disk4s1"], ["info", "-plist", "/dev/disk4s1"],
+                                                  [], ["-Q", "-L", "Photos", "/dev/disk4s1"]])
+        #expect(runner.calls.last?.executable == ToolPaths().mkntfs)
+    }
+
+    @Test func eraseRefusesWhenPostUnmountInfoStillShowsMounted() async {
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0), mountedInfo])
+        await #expect(throws: MountError.self) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
+    @Test func eraseRefusesWhenPostUnmountInfoAndMountTableCannotConfirmState() async {
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0),
+            infoPlist(internal: false, content: "Windows_NTFS", mounted: nil)])
+        await #expect(throws: MountError.self) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
+    @Test func eraseAcceptsSuccessfulUnmountAndValidMountTableWhenPlistOmitsMountStatus() async throws {
+        let infoWithoutStatus = infoPlist(internal: false, content: "Windows_NTFS", mounted: nil)
+        let runner = FakeProcessRunner(results: [infoWithoutStatus, ProcessResult(status: 0), infoWithoutStatus,
+                                                unrelatedMountTable, ProcessResult(status: 0)])
+        try await engine(runner).erase(disk, label: "Photos")
+        #expect(runner.calls.last?.executable == ToolPaths().mkntfs)
+        #expect(runner.calls.last?.arguments == ["-Q", "-L", "Photos", "/dev/disk4s1"])
+    }
+
+    @Test func eraseRefusesWhenMountTableContradictsDiskutil() async {
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0), unmountedInfo,
+                                                ProcessResult(status: 0, stdout: unrelatedMountTable.stdout + mountTable("/Volumes/Backup").stdout)])
+        await #expect(throws: MountError.self) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
+    @Test func eraseRefusesWhenMountTableCannotBeRead() async {
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0), unmountedInfo, ProcessResult(status: 1)])
+        await #expect(throws: MountError.self) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
+    }
+
+    @Test func eraseRechecksDeviceTypeAfterUnmount() async {
+        let runner = FakeProcessRunner(results: [mountedInfo, ProcessResult(status: 0),
+            infoPlist(internal: true, content: "Windows_NTFS", mounted: false)])
+        await #expect(throws: MountError.invalidDevice) { try await engine(runner).erase(disk, label: "Photos") }
+        #expect(!runner.calls.contains { $0.executable == ToolPaths().mkntfs })
     }
 
     @Test func eraseRefusesInternalDisksOtherFilesystemsAndWholeDisks() async {
