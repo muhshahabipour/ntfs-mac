@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class StatusController: NSObject {
     private let model = DiskListViewModel()
+    private let updates = UpdateModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private var mainWindow: NSWindow?
@@ -41,7 +42,15 @@ final class StatusController: NSObject {
         super.init()
         popover.behavior = .transient
         popover.animates = true
-        let hosting = NSHostingController(rootView: PopoverRoot(model: model, onOpenApp: { [weak self] in self?.openMainWindow(.disks) }, onQuit: { NSApplication.shared.terminate(nil) }))
+        let hosting = NSHostingController(rootView: PopoverRoot(
+            model: model,
+            updates: updates,
+            onCheckUpdates: { [weak self] in
+                self?.openMainWindow(.about)
+                Task { [weak self] in await self?.updates.check() }
+            },
+            onOpenApp: { [weak self] in self?.openMainWindow(.disks) },
+            onQuit: { NSApplication.shared.terminate(nil) }))
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
 
@@ -53,6 +62,7 @@ final class StatusController: NSObject {
             MainActor.assumeIsolated { self?.applyTheme() }
         }
         model.start()
+        updates.start()
     }
 
     private func applyTheme() {
@@ -77,7 +87,7 @@ final class StatusController: NSObject {
         popover.performClose(nil)
         router.section = section
         if mainWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: MainWindowView(model: model, router: router)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: MainWindowView(model: model, updates: updates, router: router)))
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             w.title = "NTFS"
             w.isReleasedWhenClosed = false
@@ -101,6 +111,8 @@ final class StatusController: NSObject {
 
 struct PopoverRoot: View {
     let model: DiskListViewModel
+    let updates: UpdateModel
+    var onCheckUpdates: () -> Void
     var onOpenApp: () -> Void
     var onQuit: () -> Void
     @AppStorage("theme") private var themeRaw = AppTheme.auto.rawValue
@@ -111,6 +123,8 @@ struct PopoverRoot: View {
             setup: model.setupItems,
             actions: DiskActions(open: model.open, eject: model.eject, mount: model.mount, unmount: model.unmount, repair: model.repair, retry: model.retry),
             onSetupAction: model.handleSetupAction,
+            update: updates.available,
+            onCheckUpdates: onCheckUpdates,
             onOpenApp: onOpenApp,
             onQuit: onQuit)
         .preferredColorScheme(AppTheme(rawValue: themeRaw)?.colorScheme)

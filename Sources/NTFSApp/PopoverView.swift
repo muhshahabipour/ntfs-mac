@@ -12,6 +12,8 @@ struct PopoverView: View {
     let setup: [SetupItem]
     let actions: DiskActions
     var onSetupAction: (String) -> Void = { _ in }
+    var update: ReleaseUpdate? = nil
+    var onCheckUpdates: (() -> Void)? = nil
     @AppStorage("language") private var languageRaw = AppLanguage.english.rawValue
     var onOpenApp: () -> Void = {}
     var onQuit: () -> Void = {}
@@ -22,6 +24,17 @@ struct PopoverView: View {
                 Text(S.title).font(.system(size: 15, weight: .bold))
                 Spacer()
                 Text(S.diskCount(cards.count)).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if let update {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Palette.blue)
+                    Text(S.updateAvailable(update.version)).font(.system(size: 12, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Link(S.downloadUpdate, destination: update.releaseURL).controlSize(.small)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Palette.blue.opacity(0.10)))
             }
             ForEach(setup) { item in setupRow(item) }
             if cards.isEmpty { emptyState } else {
@@ -64,6 +77,10 @@ struct PopoverView: View {
     private var footer: some View {
         VStack(spacing: 8) {
             Divider()
+            if let onCheckUpdates {
+                Button(action: onCheckUpdates) { Label(S.checkForUpdates, systemImage: "arrow.clockwise") }
+                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             HStack {
                 Button(action: onOpenApp) { Label(S.openApp, systemImage: "macwindow") }
                     .buttonStyle(.plain)

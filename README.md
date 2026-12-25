@@ -48,6 +48,10 @@ A small, native macOS menu bar app that lets you **read and write NTFS disks** �
 3. Run **“2 - Allow the app.command”** (removes the download quarantine flag; the app is not notarized).
 4. Open **NTFS**. Follow the **Get started** card: enable the helper service, and turn on **NTFS** under Privacy & Security → Full Disk Access.
 
+## Checking for updates
+
+NTFS checks the official GitHub release at launch and every six hours while running. Open **Check for Updates…** from the menu bar or About window to check manually. A new stable version with a DMG appears in the menu bar and About, and you can download it from the official release page. Automatic checking can be turned off in About. NTFS never installs an update, stops file transfers, or restarts the helper automatically. Finish transfers and safely eject disks before following the installation and helper restart instructions below.
+
 ## Using disks with Windows
 
 macOS can only write safely when Windows shut the disk down cleanly. In Windows: **turn off Fast Startup** (Power Options → *Choose what the power buttons do*) and use **Shut down** (not Restart / Hibernate) before unplugging.
