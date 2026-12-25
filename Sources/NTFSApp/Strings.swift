@@ -90,6 +90,17 @@ enum S {
         let text = tr("Version \(short) (\(build))", "نسخهٔ \(short) (\(build))")
         return AppLanguage.current == .persian ? persianDigits(text) : text
     }
+    static var checkForUpdates: String { tr("Check for Updates…", "بررسی به‌روزرسانی…") }
+    static var checkingUpdates: String { tr("Checking for updates…", "در حال بررسی به‌روزرسانی…") }
+    static var upToDate: String { tr("You're up to date.", "برنامه به‌روز است.") }
+    static var updateCheckFailed: String { tr("Couldn't check for updates. Please try again.", "بررسی به‌روزرسانی ممکن نشد. دوباره تلاش کنید.") }
+    static var automaticUpdateChecks: String { tr("Automatically check for updates", "بررسی خودکار به‌روزرسانی‌ها") }
+    static var downloadUpdate: String { tr("Download update", "دانلود به‌روزرسانی") }
+    static func updateAvailable(_ version: String) -> String {
+        tr("NTFS \(version) is available", persianDigits("نسخهٔ \(version) برنامه NTFS منتشر شده است"))
+    }
+    static var updateNotificationBody: String { tr("Open NTFS to view the new version and download it when convenient.", "برای مشاهده و دانلود نسخهٔ جدید در زمان مناسب، برنامه NTFS را باز کنید.") }
+    static var updateInstallAdvice: String { tr("Finish file transfers and safely eject disks before installing. Follow the release instructions to restart the helper.", "پیش از نصب، انتقال فایل‌ها را تمام و دیسک‌ها را به‌صورت امن خارج کنید. برای راه‌اندازی دوبارهٔ سرویس کمکی، دستورالعمل انتشار را دنبال کنید.") }
     static var quit: String { tr("Quit", "خروج") }
     static var themeHeader: String { tr("Appearance", "ظاهر") }
     static var languageHeader: String { tr("Language", "زبان") }

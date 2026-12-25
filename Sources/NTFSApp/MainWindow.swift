@@ -18,6 +18,7 @@ final class WindowRouter { var section: AppSection = .disks }
 /// The app's main window: a sidebar with Disks and Settings. The menu bar popover stays the quick-access surface.
 struct MainWindowView: View {
     let model: DiskListViewModel
+    let updates: UpdateModel
     @Bindable var router: WindowRouter
     @AppStorage("language") private var languageRaw = AppLanguage.english.rawValue
     @AppStorage("theme") private var themeRaw = AppTheme.auto.rawValue
@@ -38,7 +39,7 @@ struct MainWindowView: View {
                             DiskToolsView(model: model)
                         }
                     case .settings: SettingsView(model: model)
-                    case .about: AboutView()
+                    case .about: AboutView(updates: updates)
                     }
                 }
                 .padding(24)
