@@ -36,6 +36,15 @@ chmod +x "$STAGE/2 - Allow the app.command"
 cat > "$STAGE/README.txt" <<EOS
 NTFS $VERSION — read and write NTFS disks on a Mac
 
+UPGRADING AN EXISTING INSTALLATION
+1. Finish any file transfers, safely eject connected NTFS disks, and quit NTFS.
+2. Replace NTFS.app in Applications with the new app. Follow the Allow the app step if macOS requires it.
+3. Restart the privileged helper so it loads the new binary. In Terminal, run:
+   /Applications/NTFS.app/Contents/MacOS/NTFS --reinstall-helper
+4. Open NTFS and check that the helper service is enabled. Approve it in System Settings if prompted.
+   You do not need to reinstall Homebrew, macFUSE, or ntfs-3g just to update NTFS.
+
+FIRST INSTALLATION
 1. Drag NTFS.app into Applications.
 2. Double-click "1 - Install prerequisites.command" (needs Homebrew), then enable the macFUSE extension
    in System Settings → General → Login Items & Extensions → File System Extensions. Restart if asked.
