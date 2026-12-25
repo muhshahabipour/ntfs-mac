@@ -167,15 +167,42 @@ public actor MountEngine {
     /// Quick-formats an *external NTFS partition* (never an internal disk, whole disk, or other filesystem).
     public func erase(_ disk: NTFSDisk, label: String) async throws {
         guard disk.deviceNode.wholeMatch(of: /\/dev\/disk[0-9]+s[0-9]+/) != nil else { throw MountError.invalidDevice }
+        let initial = try await eraseTargetInfo(disk)
+        let previousMountPoint = mounted[disk.id]
+        // An unsuccessful unmount is not evidence that the disk is already unmounted.
+        // Only skip unmount when diskutil explicitly reports no mount and we have no tracked mount.
+        let alreadyUnmounted = previousMountPoint == nil && initial.mounted != true
+            && (initial.mounted == false || initial.mountPoint == "")
+            && (initial.mountPoint ?? "").isEmpty
+        if !alreadyUnmounted { try await unmount(disk) }
+
+        // Revalidate the external NTFS target and check the live mount table before formatting.
+        // The latter also covers macFUSE mounts that diskutil may not report.
+        let current = try await eraseTargetInfo(disk)
+        let message = "Unable to confirm that the partition is unmounted. Formatting was not started."
+        guard current.mounted != true,
+              (current.mountPoint ?? "").isEmpty else { throw MountError.failed(message) }
+        let table = try await exec(tools.mount, [])
+        let lines = table.stdout.split(separator: "\n")
+        let rawDevice = "/dev/r" + String(disk.deviceNode.dropFirst("/dev/".count))
+        guard table.status == 0, lines.contains(where: { $0.contains(" on / (") }),
+              !lines.contains(where: { line in
+                  line.hasPrefix("\(disk.deviceNode) on ") || line.hasPrefix("\(rawDevice) on ")
+                    || (previousMountPoint.map { line.contains(" on \($0) (") } ?? false)
+              }) else { throw MountError.failed(message) }
+
+        // Do not bypass mkntfs's own protection against formatting a mounted device.
+        let r = try await exec(tools.mkntfs, ["-Q", "-L", ntfsLabel(label), disk.deviceNode])
+        guard r.status == 0 else { throw MountError.failed(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    private func eraseTargetInfo(_ disk: NTFSDisk) async throws -> (mounted: Bool?, mountPoint: String?) {
         let info = try await exec(tools.diskutil, ["info", "-plist", disk.deviceNode])
         guard info.status == 0,
               let plist = try? PropertyListSerialization.propertyList(from: Data(info.stdout.utf8), format: nil) as? [String: Any],
               (plist["Internal"] as? Bool) == false,
               (plist["Content"] as? String) == "Windows_NTFS" else { throw MountError.invalidDevice }
-
-        do { try await unmount(disk) } catch MountError.failed { /* not mounted: mkntfs refuses a busy device itself */ }
-        let r = try await exec(tools.mkntfs, ["-F", "-Q", "-L", ntfsLabel(label), disk.deviceNode])
-        guard r.status == 0 else { throw MountError.failed(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return (plist["Mounted"] as? Bool, plist["MountPoint"] as? String)
     }
 
     /// The disk was pulled out: run no commands, just clean up our bookkeeping.
